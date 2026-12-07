@@ -1,5 +1,6 @@
 from astar_search import run_astar_on_words
 from grid_data import get_large_dataset, is_valid_path, render_grid_with_paths
+from logic_search import run_logic_on_words
 
 
 def build_algorithms_registry() -> dict:
@@ -9,6 +10,15 @@ def build_algorithms_registry() -> dict:
     ex. "DFS_Trie": run_dfs_on_words
     """
     return {
+        "Logique (naive)": lambda grid, words, directions: run_logic_on_words(
+            grid, words, strategie="naive"
+        ),
+        "Logique (indexee)": lambda grid, words, directions: run_logic_on_words(
+            grid, words, strategie="indexee"
+        ),
+        "Logique (elagage)": lambda grid, words, directions: run_logic_on_words(
+            grid, words, strategie="elagage"
+        ),
         "A_Star (directed_bounds)": lambda grid, words, directions: run_astar_on_words(
             grid, words, directions=directions, heuristic_mode="directed_bounds"
         ),

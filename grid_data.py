@@ -87,7 +87,7 @@ def get_large_dataset(
         ("GRAPHE", 16, 12, 0, -1),       # Horizontal gauche
         ("MATRICE", 14, 2, -1, 1),       # Diagonale haut-droite
         ("OPTIMISATION", 18, 1, -1, 0),  # Vertical haut
-        ("RECHERCHE", 9, 18, 1, -1),     # Diagonale bas-gauche
+        ("RECHERCHE", 10, 19, 1, -1),     # Diagonale bas-gauche
         ("CHELLES", 7, 6, -1, -1),       # Diagonale haut-gauche
     ]
 
