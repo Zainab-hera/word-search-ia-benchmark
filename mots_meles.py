@@ -2,6 +2,7 @@ import random
 import string
 import sys
 import time
+import tkinter as tk
 
 # Algorithmes de recherche (modules des autres membres, aucune duplication de code)
 from astar_search import solve_word_astar
@@ -46,7 +47,7 @@ DIRECTIONS = {
     "haut-droite": (-1, 1), "haut-gauche": (-1, -1),
 }
 
-STRATEGIES = ["naive", "indexee", "elagage"]
+STRATEGIES_LOGIQUES = ["naive", "indexee", "elagage"]
 
 
 class Moteur:
@@ -136,7 +137,8 @@ class Moteur:
 def solve_word_dfs(grille, mot, fixed_direction=True):
     """
     Recherche en profondeur (DFS) avec backtracking pour trouver `mot` dans `grille`.
-    Retourne un dictionnaire compatible avec `chercher_mot` (`found`, `path`, `steps`).
+    - fixed_direction=True  : mode 'ligne droite' (direction maintenue apres le 2e caractere)
+    - fixed_direction=False : mode 'libre' (explore les 8 directions a chaque pas)
     """
     mot = (mot or "").upper()
     if not grille or not grille[0] or not mot:
@@ -192,17 +194,73 @@ def solve_word_dfs(grille, mot, fixed_direction=True):
     return {"found": False, "path": [], "steps": steps}
 
 
-# A* : f(n) = g(n) + h(n)      GBFS : f(n) = h(n)
-# Modifier le mode ("none", "basic", "directed_bounds", "lookahead" pour GBFS) ici.
-ALGOS_RECHERCHE = {
-    "DFS": lambda grille, mot: solve_word_dfs(grille, mot, fixed_direction=True),
-    "A*": lambda grille, mot: solve_word_astar(
-        grille, mot, heuristic_mode="directed_bounds"),
-    "GBFS": lambda grille, mot: solve_word_gbfs(
-        grille, mot, heuristic_mode="directed_bounds"),
-}
-TOUS = STRATEGIES + list(ALGOS_RECHERCHE)
-# logique + recherche
+def _appel_gbfs(grille, mot, mode):
+    """Appelle solve_word_gbfs avec le mode demande (et repli sur 'basic' si lookahead absent)."""
+    try:
+        return solve_word_gbfs(grille, mot, heuristic_mode=mode)
+    except (ValueError, KeyError):
+        if mode == "lookahead":
+            return solve_word_gbfs(grille, mot, heuristic_mode="basic")
+        raise
+
+
+def _construire_registre():
+    """
+    Registre complet de toutes les familles et variantes :
+    - Logique : naive, indexee, elagage
+    - A*      : directed_bounds, basic h, h=0
+    - GBFS    : directed_bounds, basic h, h=0, lookahead
+    - DFS     : libre, ligne droite
+    """
+    return {
+        # Logique
+        "Logique: naive": ("logique", "naive"),
+        "Logique: indexee": ("logique", "indexee"),
+        "Logique: elagage": ("logique", "elagage"),
+        # A*
+        "A*: directed_bounds": (
+            "recherche",
+            lambda g, m: solve_word_astar(g, m, heuristic_mode="directed_bounds"),
+        ),
+        "A*: basic h": (
+            "recherche",
+            lambda g, m: solve_word_astar(g, m, heuristic_mode="basic"),
+        ),
+        "A*: h=0": (
+            "recherche",
+            lambda g, m: solve_word_astar(g, m, heuristic_mode="none"),
+        ),
+        # GBFS
+        "GBFS: directed_bounds": (
+            "recherche",
+            lambda g, m: _appel_gbfs(g, m, "directed_bounds"),
+        ),
+        "GBFS: basic h": (
+            "recherche",
+            lambda g, m: _appel_gbfs(g, m, "basic"),
+        ),
+        "GBFS: h=0": (
+            "recherche",
+            lambda g, m: _appel_gbfs(g, m, "none"),
+        ),
+        "GBFS: lookahead": (
+            "recherche",
+            lambda g, m: _appel_gbfs(g, m, "lookahead"),
+        ),
+        # DFS
+        "DFS: libre": (
+            "recherche",
+            lambda g, m: solve_word_dfs(g, m, fixed_direction=False),
+        ),
+        "DFS: ligne droite": (
+            "recherche",
+            lambda g, m: solve_word_dfs(g, m, fixed_direction=True),
+        ),
+    }
+
+
+REGISTRE_STRATEGIES = _construire_registre()
+TOUS = list(REGISTRE_STRATEGIES.keys())
 NOM_DIRECTION = {v: k for k, v in DIRECTIONS.items()}
 
 
@@ -210,10 +268,15 @@ def chercher_mot(grille, mot, algo):
     """Interface commune a tous les algorithmes.
     Retourne ((ligne, colonne, direction) ou None, nombre d'etapes).
     Unite des etapes : unifications (logique) ou noeuds traites (DFS, A*, GBFS)."""
-    if algo in STRATEGIES:
-        moteur = Moteur(grille, algo)
+    if algo not in REGISTRE_STRATEGIES:
+        raise ValueError(f"Strategie inconnue : {algo}")
+
+    kind, payload = REGISTRE_STRATEGIES[algo]
+    if kind == "logique":
+        moteur = Moteur(grille, payload)
         return moteur.chercher(mot), moteur.unifications
-    res = ALGOS_RECHERCHE[algo](grille, mot)
+
+    res = payload(grille, mot)
     if not res["found"]:
         return None, res["steps"]
     (i, j), chemin = res["path"][0], res["path"]
@@ -247,46 +310,106 @@ def generer(taille, mots, graine=None):
 # ----------------------------------------------------------- 4. Comparaison
 def comparer(grille, mots):
     resultats = {}
-    for strat in STRATEGIES:
-        moteur = Moteur(grille, strat)
-        debut = time.perf_counter()
-        trouves = sum(moteur.chercher(m) is not None for m in mots)
-        duree = (time.perf_counter() - debut) * 1000
-        resultats[strat] = (trouves, moteur.unifications, duree)
-    for algo in ALGOS_RECHERCHE:                       # DFS, A* et GBFS
+    for nom_strat in TOUS:
         debut = time.perf_counter()
         trouves = etapes = 0
         for m in mots:
-            pos, e = chercher_mot(grille, m, algo)
+            pos, e = chercher_mot(grille, m, nom_strat)
             trouves += pos is not None
             etapes += e
-        resultats[algo] = (trouves, etapes, (time.perf_counter() - debut) * 1000)
+        duree = (time.perf_counter() - debut) * 1000
+        resultats[nom_strat] = (trouves, etapes, duree)
     return resultats
 
 
 # ------------------------------------------------------------- 5. Interface
 def interface():
-    import tkinter as tk
-    TAILLE, PX = 12, 40
+    TAILLE, PX = 12, 42
     COULEURS = ["#ffd166", "#9be564", "#8ecae6", "#ffafcc", "#cdb4db"]
-    taille_police = max(10, int(PX * 0.4))
+    taille_police = max(11, int(PX * 0.38))
     etat = {}
 
     fen = tk.Tk()
-    fen.title("Mots mêlés - IA logique et symbolique")
-    toile = tk.Canvas(fen, width=TAILLE * PX, height=TAILLE * PX,
-                      bg="white", highlightthickness=0)
-    toile.grid(row=0, column=0, padx=10, pady=10)
-    panneau = tk.Frame(fen)
-    panneau.grid(row=0, column=1, sticky="n", padx=10, pady=10)
+    fen.title("Mots mêlés — IA logique et symbolique")
+    fen.resizable(False, False)
 
-    strategie = tk.StringVar(value="elagage")
-    tk.Label(panneau, text="Stratégie").pack(anchor="w")
-    for s in TOUS:
-        tk.Radiobutton(panneau, text=s, value=s,
-                       variable=strategie).pack(anchor="w")
-    saisie = tk.Entry(panneau, width=26)
-    info = tk.Label(panneau, justify="left", font=("Courier", 10))
+    conteneur = tk.Frame(fen, padx=12, pady=12)
+    conteneur.pack()
+
+    # Colonne gauche : grille
+    toile = tk.Canvas(
+        conteneur,
+        width=TAILLE * PX,
+        height=TAILLE * PX,
+        bg="white",
+        highlightthickness=1,
+        highlightbackground="#555555",
+    )
+    toile.grid(row=0, column=0, sticky="n", padx=(0, 16))
+
+    # Colonne droite : contrôles organisés en sections
+    panneau = tk.Frame(conteneur, width=360)
+    panneau.grid(row=0, column=1, sticky="ns")
+    panneau.grid_propagate(False)
+
+    # 1. Stratégies regroupées par famille sur 2x2 pour garder de l'espace
+    sec_strat = tk.LabelFrame(panneau, text="Stratégie & variante", padx=8, pady=6)
+    sec_strat.pack(fill="x", pady=(0, 10))
+
+    strategie = tk.StringVar(value="Logique: elagage")
+    groupes = [
+        ("Logique", ["Logique: naive", "Logique: indexee", "Logique: elagage"]),
+        ("A*", ["A*: directed_bounds", "A*: basic h", "A*: h=0"]),
+        ("GBFS", ["GBFS: directed_bounds", "GBFS: basic h", "GBFS: h=0", "GBFS: lookahead"]),
+        ("DFS", ["DFS: libre", "DFS: ligne droite"]),
+    ]
+
+    for idx, (titre_grp, options) in enumerate(groupes):
+        r, c = divmod(idx, 2)
+        bloc = tk.Frame(sec_strat)
+        bloc.grid(row=r, column=c, sticky="nw", padx=(0, 14), pady=(0, 6))
+        tk.Label(bloc, text=titre_grp, font=("Arial", 10, "bold")).pack(anchor="w")
+        for opt in options:
+            court = opt.split(": ", 1)[1]
+            tk.Radiobutton(
+                bloc, text=court, value=opt, variable=strategie, font=("Arial", 10)
+            ).pack(anchor="w")
+
+    # 2. Recherche et actions
+    sec_actions = tk.LabelFrame(panneau, text="Recherche & actions", padx=8, pady=6)
+    sec_actions.pack(fill="x", pady=(0, 10))
+
+    tk.Label(sec_actions, text="Mot à chercher :", font=("Arial", 10)).pack(anchor="w")
+    saisie = tk.Entry(sec_actions, font=("Arial", 11))
+    saisie.pack(fill="x", pady=(2, 8))
+
+    grille_boutons = tk.Frame(sec_actions)
+    grille_boutons.pack(fill="x")
+    grille_boutons.columnconfigure(0, weight=1)
+    grille_boutons.columnconfigure(1, weight=1)
+
+    # 3. Mots cibles + zone d'information claire
+    sec_mots = tk.LabelFrame(panneau, text="Mots de la grille", padx=8, pady=6)
+    sec_mots.pack(fill="x", pady=(0, 10))
+    tk.Label(
+        sec_mots,
+        text=", ".join(MOTS),
+        wraplength=325,
+        justify="left",
+        font=("Arial", 9),
+    ).pack(anchor="w")
+
+    sec_info = tk.LabelFrame(panneau, text="Résultat / Diagnostic", padx=8, pady=6)
+    sec_info.pack(fill="both", expand=True)
+    info = tk.Label(
+        sec_info,
+        text="Initialisation...",
+        justify="left",
+        anchor="nw",
+        font=("Courier", 10),
+        wraplength=325,
+    )
+    info.pack(fill="both", expand=True)
 
     def dessiner():
         if "grille" not in etat:
@@ -294,10 +417,14 @@ def interface():
         toile.delete("all")
         for i, ligne in enumerate(etat["grille"]):
             for j, c in enumerate(ligne):
-                toile.create_text(j * PX + PX / 2, i * PX + PX / 2, text=c,
-                                  fill="black",
-                                  font=("Arial", taille_police, "bold"),
-                                  tags="lettre")
+                toile.create_text(
+                    j * PX + PX / 2,
+                    i * PX + PX / 2,
+                    text=c,
+                    fill="black",
+                    font=("Arial", taille_police, "bold"),
+                    tags="lettre",
+                )
         toile.update_idletasks()
 
     def nouvelle():
@@ -314,46 +441,71 @@ def interface():
         etat["k"] += 1
         for k in range(len(mot)):
             a, b = i + dl * k, j + dc * k
-            toile.create_rectangle(b * PX + 3, a * PX + 3, (b + 1) * PX - 3,
-                                   (a + 1) * PX - 3, fill=couleur, outline="")
+            toile.create_rectangle(
+                b * PX + 3,
+                a * PX + 3,
+                (b + 1) * PX - 3,
+                (a + 1) * PX - 3,
+                fill=couleur,
+                outline="",
+            )
         toile.tag_raise("lettre")
         toile.update_idletasks()
 
     def chercher(mot):
+        mot = mot.strip()
+        if not mot:
+            info.config(text="Veuillez saisir un mot à rechercher.")
+            return
         pos, etapes = chercher_mot(etat["grille"], mot, strategie.get())
-        unite = "étapes" if strategie.get() in STRATEGIES else "étapes"
         if pos:
             surligner(mot, pos)
-            texte = (f"{mot.upper()} : ligne {pos[0] + 1}, "
-                     f"colonne {pos[1] + 1}\ndirection : {pos[2]}")
+            texte = (
+                f"Mot       : {mot.upper()}\n"
+                f"Position  : ligne {pos[0] + 1}, col {pos[1] + 1}\n"
+                f"Direction : {pos[2]}"
+            )
         else:
-            texte = f"{mot.upper()} : introuvable"
-        info.config(text=f"{texte}\n{unite} : {etapes}")
+            texte = f"Mot       : {mot.upper()}\nStatut    : introuvable"
+        info.config(text=f"{texte}\nÉtapes    : {etapes} ({strategie.get()})")
 
     def tout(reste):
         if reste:
             chercher(reste[0])
-            fen.after(700, tout, reste[1:])
+            fen.after(650, tout, reste[1:])
 
     def stats():
-        lignes = ["stratégie  trouvés  étapes   ms"]
-        for s, (t, u, ms) in comparer(etat["grille"], MOTS).items():
-            lignes.append(f"{s:<10} {t:>4} {u:>8} {ms:>7.1f}")
-        info.config(text="\n".join(lignes))
+        # Ouvre un tableau comparatif lisible pour toutes les stratégies
+        comp_win = tk.Toplevel(fen)
+        comp_win.title("Comparaison des stratégies")
+        comp_win.resizable(False, False)
 
-    tk.Label(panneau, text="Mot à chercher").pack(anchor="w", pady=(10, 0))
-    saisie.pack(anchor="w")
-    saisie.bind("<Return>", lambda e: chercher(saisie.get().strip()))
-    for texte, action in [
-            ("Chercher", lambda: chercher(saisie.get().strip())),
-            ("Résoudre tout", lambda: (dessiner(), tout(MOTS))),
-            ("Comparer", stats),
-            ("Nouvelle grille", nouvelle)]:
-        tk.Button(panneau, text=texte, command=action,
-                  width=22).pack(pady=2)
-    tk.Label(panneau, text="Liste : " + ", ".join(MOTS),
-             wraplength=240, justify="left").pack(anchor="w", pady=8)
-    info.pack(anchor="w")
+        cadre = tk.Frame(comp_win, padx=12, pady=12)
+        cadre.pack()
+
+        entete = f"{'Stratégie':<22} {'Trouvés':>7} {'Étapes':>9} {'Temps (ms)':>11}"
+        tk.Label(cadre, text=entete, font=("Courier", 10, "bold"), anchor="w").pack(anchor="w")
+        tk.Frame(cadre, height=1, bg="#888888").pack(fill="x", pady=(2, 6))
+
+        for s, (t, u, ms) in comparer(etat["grille"], MOTS).items():
+            ligne = f"{s:<22} {f'{t}/{len(MOTS)}':>7} {u:>9} {ms:>11.2f}"
+            tk.Label(cadre, text=ligne, font=("Courier", 10), anchor="w").pack(anchor="w", pady=1)
+
+        info.config(text="Comparaison affichée dans une fenêtre dédiée.")
+
+    saisie.bind("<Return>", lambda _e: chercher(saisie.get()))
+
+    boutons = [
+        ("Chercher", lambda: chercher(saisie.get()), 0, 0),
+        ("Résoudre tout", lambda: (dessiner(), tout(MOTS)), 0, 1),
+        ("Comparer", stats, 1, 0),
+        ("Nouvelle grille", nouvelle, 1, 1),
+    ]
+    for texte, action, r, c in boutons:
+        tk.Button(grille_boutons, text=texte, command=action).grid(
+            row=r, column=c, sticky="ew", padx=(0, 4) if c == 0 else (4, 0), pady=3
+        )
+
     toile.bind("<Configure>", lambda _e: dessiner(), add="+")
     nouvelle()
     fen.after(100, dessiner)
@@ -366,7 +518,7 @@ if __name__ == "__main__":
             print(f"Grille {taille}x{taille}")
             for s, (t, u, ms) in comparer(generer(taille, MOTS, 1),
                                           MOTS).items():
-                print(f"  {s:<8} trouves={t}/{len(MOTS)} "
+                print(f"  {s:<21} trouves={t}/{len(MOTS)} "
                       f"etapes={u:<7} temps={ms:.1f} ms")
     else:
         interface()
