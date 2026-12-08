@@ -1,4 +1,5 @@
 from astar_search import run_astar_on_words
+from dfs_search import run_dfs_on_words
 from gbfs_search import run_gbfs_on_words
 from grid_data import get_large_dataset, is_valid_path, render_grid_with_paths
 from logic_search import run_logic_on_words
@@ -7,10 +8,14 @@ from logic_search import run_logic_on_words
 def build_algorithms_registry() -> dict:
     """
     Registre des algorithmes et variantes disponibles.
-    Ajoutez les fonctions des autres membres dès qu'elles sont prêtes :
-    ex. "DFS_Trie": run_dfs_on_words
     """
     return {
+        "DFS (libre)": lambda grid, words, directions: run_dfs_on_words(
+            grid, words, directions=directions, fixed_direction=False
+        ),
+        "DFS (ligne droite)": lambda grid, words, directions: run_dfs_on_words(
+            grid, words, directions=directions, fixed_direction=True
+        ),
         "Logique (naive)": lambda grid, words, directions: run_logic_on_words(
             grid, words, strategie="naive"
         ),

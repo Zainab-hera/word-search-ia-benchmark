@@ -132,23 +132,84 @@ class Moteur:
         return None
 
 
-# ------------------------- 2b. Algorithmes de recherche : A* et GBFS (heuristiques)
+# ------------------------- 2b. Algorithmes de recherche : DFS, A* et GBFS
+def solve_word_dfs(grille, mot, fixed_direction=True):
+    """
+    Recherche en profondeur (DFS) avec backtracking pour trouver `mot` dans `grille`.
+    Retourne un dictionnaire compatible avec `chercher_mot` (`found`, `path`, `steps`).
+    """
+    mot = (mot or "").upper()
+    if not grille or not grille[0] or not mot:
+        return {"found": False, "path": [], "steps": 0}
+
+    n, m = len(grille), len(grille[0])
+    dirs = list(DIRECTIONS.values())
+    steps = 0
+    visites_etats = set()
+    chemin_courant = set()
+
+    def backtrack(r, c, idx, dir_courante, chemin):
+        nonlocal steps
+        etat = (r, c, idx, dir_courante)
+        if etat in visites_etats:
+            return None
+        visites_etats.add(etat)
+
+        steps += 1
+        if grille[r][c].upper() != mot[idx]:
+            return None
+
+        if idx == len(mot) - 1:
+            return list(chemin)
+
+        chemin_courant.add((r, c))
+        dirs_a_tester = (
+            [dir_courante]
+            if (fixed_direction and dir_courante is not None)
+            else dirs
+        )
+
+        for dl, dc in dirs_a_tester:
+            nr, nc = r + dl, c + dc
+            if 0 <= nr < n and 0 <= nc < m and (nr, nc) not in chemin_courant:
+                chemin.append((nr, nc))
+                trouve = backtrack(nr, nc, idx + 1, (dl, dc), chemin)
+                if trouve is not None:
+                    chemin_courant.remove((r, c))
+                    return trouve
+                chemin.pop()
+
+        chemin_courant.remove((r, c))
+        return None
+
+    for i in range(n):
+        for j in range(m):
+            if grille[i][j].upper() == mot[0]:
+                res = backtrack(i, j, 0, None, [(i, j)])
+                if res is not None:
+                    return {"found": True, "path": res, "steps": steps}
+
+    return {"found": False, "path": [], "steps": steps}
+
+
 # A* : f(n) = g(n) + h(n)      GBFS : f(n) = h(n)
 # Modifier le mode ("none", "basic", "directed_bounds", "lookahead" pour GBFS) ici.
 ALGOS_RECHERCHE = {
+    "DFS": lambda grille, mot: solve_word_dfs(grille, mot, fixed_direction=True),
     "A*": lambda grille, mot: solve_word_astar(
         grille, mot, heuristic_mode="directed_bounds"),
     "GBFS": lambda grille, mot: solve_word_gbfs(
         grille, mot, heuristic_mode="directed_bounds"),
 }
-TOUS = STRATEGIES + list(ALGOS_RECHERCHE)          # logique + recherche
+TOUS = STRATEGIES + list(ALGOS_RECHERCHE)
+# logique + recherche
 NOM_DIRECTION = {v: k for k, v in DIRECTIONS.items()}
 
 
 def chercher_mot(grille, mot, algo):
     """Interface commune a tous les algorithmes.
     Retourne ((ligne, colonne, direction) ou None, nombre d'etapes).
-    Unite des etapes : unifications (logique) ou noeuds traites (A*, GBFS)."""
+    Unite des etapes : unifications (logique) ou noeuds traites (DFS, A*, GBFS)."""
     if algo in STRATEGIES:
         moteur = Moteur(grille, algo)
         return moteur.chercher(mot), moteur.unifications
@@ -192,7 +253,7 @@ def comparer(grille, mots):
         trouves = sum(moteur.chercher(m) is not None for m in mots)
         duree = (time.perf_counter() - debut) * 1000
         resultats[strat] = (trouves, moteur.unifications, duree)
-    for algo in ALGOS_RECHERCHE:                       # A* et GBFS
+    for algo in ALGOS_RECHERCHE:                       # DFS, A* et GBFS
         debut = time.perf_counter()
         trouves = etapes = 0
         for m in mots:
