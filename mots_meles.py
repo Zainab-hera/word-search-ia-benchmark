@@ -8,6 +8,10 @@ import string
 import sys
 import time
 
+# Algorithmes de recherche (modules des autres membres, aucune duplication de code)
+from astar_search import solve_word_astar
+from gbfs_search import solve_word_gbfs
+
 # ---------------------------------------------------------------- 1. Termes
 class Var:
     """Variable logique (comme X en Prolog)."""
@@ -133,6 +137,35 @@ class Moteur:
         return None
 
 
+# ------------------------- 2b. Algorithmes de recherche : A* et GBFS (heuristiques)
+# A* : f(n) = g(n) + h(n)      GBFS : f(n) = h(n)
+# Modifier le mode ("none", "basic", "directed_bounds", "lookahead" pour GBFS) ici.
+ALGOS_RECHERCHE = {
+    "A*": lambda grille, mot: solve_word_astar(
+        grille, mot, heuristic_mode="directed_bounds"),
+    "GBFS": lambda grille, mot: solve_word_gbfs(
+        grille, mot, heuristic_mode="directed_bounds"),
+}
+TOUS = STRATEGIES + list(ALGOS_RECHERCHE)          # logique + recherche
+NOM_DIRECTION = {v: k for k, v in DIRECTIONS.items()}
+
+
+def chercher_mot(grille, mot, algo):
+    """Interface commune a tous les algorithmes.
+    Retourne ((ligne, colonne, direction) ou None, nombre d'etapes).
+    Unite des etapes : unifications (logique) ou noeuds traites (A*, GBFS)."""
+    if algo in STRATEGIES:
+        moteur = Moteur(grille, algo)
+        return moteur.chercher(mot), moteur.unifications
+    res = ALGOS_RECHERCHE[algo](grille, mot)
+    if not res["found"]:
+        return None, res["steps"]
+    (i, j), chemin = res["path"][0], res["path"]
+    d = "droite" if len(chemin) == 1 else \
+        NOM_DIRECTION[(chemin[1][0] - i, chemin[1][1] - j)]
+    return (i, j, d), res["steps"]
+
+
 # ---------------------------------------------------- 3. Generation grille
 MOTS = ["LOGIQUE", "PROLOG", "REGLE", "FAIT", "GRAPHE", "ARBRE",
         "AGENT", "PYTHON", "RECHERCHE", "SYMBOLE"]
@@ -164,6 +197,14 @@ def comparer(grille, mots):
         trouves = sum(moteur.chercher(m) is not None for m in mots)
         duree = (time.perf_counter() - debut) * 1000
         resultats[strat] = (trouves, moteur.unifications, duree)
+    for algo in ALGOS_RECHERCHE:                       # A* et GBFS
+        debut = time.perf_counter()
+        trouves = etapes = 0
+        for m in mots:
+            pos, e = chercher_mot(grille, m, algo)
+            trouves += pos is not None
+            etapes += e
+        resultats[algo] = (trouves, etapes, (time.perf_counter() - debut) * 1000)
     return resultats
 
 
@@ -183,7 +224,7 @@ def interface():
 
     strategie = tk.StringVar(value="elagage")
     tk.Label(panneau, text="Stratégie").pack(anchor="w")
-    for s in STRATEGIES:
+    for s in TOUS:
         tk.Radiobutton(panneau, text=s, value=s,
                        variable=strategie).pack(anchor="w")
     saisie = tk.Entry(panneau, width=26)
@@ -214,15 +255,15 @@ def interface():
         toile.tag_raise("lettre")
 
     def chercher(mot):
-        moteur = Moteur(etat["grille"], strategie.get())
-        pos = moteur.chercher(mot)
+        pos, etapes = chercher_mot(etat["grille"], mot, strategie.get())
+        unite = "étapes" if strategie.get() in STRATEGIES else "étapes"
         if pos:
             surligner(mot, pos)
             texte = (f"{mot.upper()} : ligne {pos[0] + 1}, "
                      f"colonne {pos[1] + 1}\ndirection : {pos[2]}")
         else:
             texte = f"{mot.upper()} : introuvable"
-        info.config(text=f"{texte}\nunifications : {moteur.unifications}")
+        info.config(text=f"{texte}\n{unite} : {etapes}")
 
     def tout(reste):
         if reste:
@@ -230,7 +271,7 @@ def interface():
             fen.after(700, tout, reste[1:])
 
     def stats():
-        lignes = ["stratégie  trouvés  unif.   ms"]
+        lignes = ["stratégie  trouvés  étapes   ms"]
         for s, (t, u, ms) in comparer(etat["grille"], MOTS).items():
             lignes.append(f"{s:<10} {t:>4} {u:>8} {ms:>7.1f}")
         info.config(text="\n".join(lignes))
@@ -259,6 +300,6 @@ if __name__ == "__main__":
             for s, (t, u, ms) in comparer(generer(taille, MOTS, 1),
                                           MOTS).items():
                 print(f"  {s:<8} trouves={t}/{len(MOTS)} "
-                      f"unifications={u:<7} temps={ms:.1f} ms")
+                      f"etapes={u:<7} temps={ms:.1f} ms")
     else:
         interface()

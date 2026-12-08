@@ -1,4 +1,5 @@
 from astar_search import run_astar_on_words
+from gbfs_search import run_gbfs_on_words
 from grid_data import get_large_dataset, is_valid_path, render_grid_with_paths
 from logic_search import run_logic_on_words
 
@@ -26,6 +27,18 @@ def build_algorithms_registry() -> dict:
             grid, words, directions=directions, heuristic_mode="basic"
         ),
         "A_Star (h=0)": lambda grid, words, directions: run_astar_on_words(
+            grid, words, directions=directions, heuristic_mode="none"
+        ),
+        "GBFS (directed_bounds)": lambda grid, words, directions: run_gbfs_on_words(
+            grid, words, directions=directions, heuristic_mode="directed_bounds"
+        ),
+        "GBFS (basic h)": lambda grid, words, directions: run_gbfs_on_words(
+            grid, words, directions=directions, heuristic_mode="basic"
+        ),
+        "GBFS (lookahead)": lambda grid, words, directions: run_gbfs_on_words(
+            grid, words, directions=directions, heuristic_mode="lookahead"
+        ),
+        "GBFS (h=0)": lambda grid, words, directions: run_gbfs_on_words(
             grid, words, directions=directions, heuristic_mode="none"
         ),
     }
