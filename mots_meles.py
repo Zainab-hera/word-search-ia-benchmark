@@ -1,8 +1,3 @@
-"""Jeu de recherche de mots - approche logique et symbolique.
-
-Lancer l'interface :      python mots_meles.py
-Lancer la comparaison :   python mots_meles.py --test
-"""
 import random
 import string
 import sys
@@ -213,11 +208,13 @@ def interface():
     import tkinter as tk
     TAILLE, PX = 12, 40
     COULEURS = ["#ffd166", "#9be564", "#8ecae6", "#ffafcc", "#cdb4db"]
+    taille_police = max(10, int(PX * 0.4))
     etat = {}
 
     fen = tk.Tk()
     fen.title("Mots mêlés - IA logique et symbolique")
-    toile = tk.Canvas(fen, width=TAILLE * PX, height=TAILLE * PX, bg="white")
+    toile = tk.Canvas(fen, width=TAILLE * PX, height=TAILLE * PX,
+                      bg="white", highlightthickness=0)
     toile.grid(row=0, column=0, padx=10, pady=10)
     panneau = tk.Frame(fen)
     panneau.grid(row=0, column=1, sticky="n", padx=10, pady=10)
@@ -231,16 +228,22 @@ def interface():
     info = tk.Label(panneau, justify="left", font=("Courier", 10))
 
     def dessiner():
+        if "grille" not in etat:
+            return
         toile.delete("all")
         for i, ligne in enumerate(etat["grille"]):
             for j, c in enumerate(ligne):
                 toile.create_text(j * PX + PX / 2, i * PX + PX / 2, text=c,
-                                  font=("Arial", 16, "bold"), tags="lettre")
+                                  fill="black",
+                                  font=("Arial", taille_police, "bold"),
+                                  tags="lettre")
+        toile.update_idletasks()
 
     def nouvelle():
         etat["grille"] = generer(TAILLE, MOTS)
         etat["k"] = 0
         dessiner()
+        fen.after(100, dessiner)
         info.config(text="Nouvelle grille prête.")
 
     def surligner(mot, pos):
@@ -253,6 +256,7 @@ def interface():
             toile.create_rectangle(b * PX + 3, a * PX + 3, (b + 1) * PX - 3,
                                    (a + 1) * PX - 3, fill=couleur, outline="")
         toile.tag_raise("lettre")
+        toile.update_idletasks()
 
     def chercher(mot):
         pos, etapes = chercher_mot(etat["grille"], mot, strategie.get())
@@ -289,7 +293,9 @@ def interface():
     tk.Label(panneau, text="Liste : " + ", ".join(MOTS),
              wraplength=240, justify="left").pack(anchor="w", pady=8)
     info.pack(anchor="w")
+    toile.bind("<Configure>", lambda _e: dessiner(), add="+")
     nouvelle()
+    fen.after(100, dessiner)
     fen.mainloop()
 
 
