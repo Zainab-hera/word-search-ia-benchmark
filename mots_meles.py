@@ -137,8 +137,7 @@ class Moteur:
 def solve_word_dfs(grille, mot, fixed_direction=True):
     """
     Recherche en profondeur (DFS) avec backtracking pour trouver `mot` dans `grille`.
-    - fixed_direction=True  : mode 'ligne droite' (direction maintenue apres le 2e caractere)
-    - fixed_direction=False : mode 'libre' (explore les 8 directions a chaque pas)
+    Retourne un dictionnaire compatible (`found`, `path`, `steps`).
     """
     mot = (mot or "").upper()
     if not grille or not grille[0] or not mot:
@@ -194,72 +193,35 @@ def solve_word_dfs(grille, mot, fixed_direction=True):
     return {"found": False, "path": [], "steps": steps}
 
 
-def _appel_gbfs(grille, mot, mode):
-    """Appelle solve_word_gbfs avec le mode demande (et repli sur 'basic' si lookahead absent)."""
-    try:
-        return solve_word_gbfs(grille, mot, heuristic_mode=mode)
-    except (ValueError, KeyError):
-        if mode == "lookahead":
-            return solve_word_gbfs(grille, mot, heuristic_mode="basic")
-        raise
-
-
 def _construire_registre():
     """
-    Registre complet de toutes les familles et variantes :
-    - Logique : naive, indexee, elagage
-    - A*      : directed_bounds, basic h, h=0
-    - GBFS    : directed_bounds, basic h, h=0, lookahead
-    - DFS     : libre, ligne droite
+    Registre des algorithmes :
+    - Entrees generales affichees dans l'interface : Logique, DFS, A*, GBFS
+    - Variantes detaillees conservees pour les tests/benchmarks si besoin
     """
     return {
-        # Logique
-        "Logique: naive": ("logique", "naive"),
-        "Logique: indexee": ("logique", "indexee"),
-        "Logique: elagage": ("logique", "elagage"),
-        # A*
-        "A*: directed_bounds": (
-            "recherche",
-            lambda g, m: solve_word_astar(g, m, heuristic_mode="directed_bounds"),
-        ),
-        "A*: basic h": (
-            "recherche",
-            lambda g, m: solve_word_astar(g, m, heuristic_mode="basic"),
-        ),
-        "A*: h=0": (
-            "recherche",
-            lambda g, m: solve_word_astar(g, m, heuristic_mode="none"),
-        ),
-        # GBFS
-        "GBFS: directed_bounds": (
-            "recherche",
-            lambda g, m: _appel_gbfs(g, m, "directed_bounds"),
-        ),
-        "GBFS: basic h": (
-            "recherche",
-            lambda g, m: _appel_gbfs(g, m, "basic"),
-        ),
-        "GBFS: h=0": (
-            "recherche",
-            lambda g, m: _appel_gbfs(g, m, "none"),
-        ),
-        "GBFS: lookahead": (
-            "recherche",
-            lambda g, m: _appel_gbfs(g, m, "lookahead"),
-        ),
-        # DFS
-        "DFS: libre": (
-            "recherche",
-            lambda g, m: solve_word_dfs(g, m, fixed_direction=False),
-        ),
-        "DFS: ligne droite": (
-            "recherche",
-            lambda g, m: solve_word_dfs(g, m, fixed_direction=True),
-        ),
+        # Algorithmes generaux (affichages dans l'interface)
+        "Logique": ("logique", "elagage"),
+        "DFS": ("recherche", lambda g, m: solve_word_dfs(g, m, fixed_direction=True)),
+        "A*": ("recherche", lambda g, m: solve_word_astar(g, m, heuristic_mode="directed_bounds")),
+        "GBFS": ("recherche", lambda g, m: solve_word_gbfs(g, m, heuristic_mode="directed_bounds")),
+        # Variantes conservees pour le benchmark / comparaison detaillee
+        "Logique (naive)": ("logique", "naive"),
+        "Logique (indexee)": ("logique", "indexee"),
+        "Logique (elagage)": ("logique", "elagage"),
+        "DFS (libre)": ("recherche", lambda g, m: solve_word_dfs(g, m, fixed_direction=False)),
+        "DFS (ligne droite)": ("recherche", lambda g, m: solve_word_dfs(g, m, fixed_direction=True)),
+        "A* (directed_bounds)": ("recherche", lambda g, m: solve_word_astar(g, m, heuristic_mode="directed_bounds")),
+        "A* (basic h)": ("recherche", lambda g, m: solve_word_astar(g, m, heuristic_mode="basic")),
+        "A* (h=0)": ("recherche", lambda g, m: solve_word_astar(g, m, heuristic_mode="none")),
+        "GBFS (directed_bounds)": ("recherche", lambda g, m: solve_word_gbfs(g, m, heuristic_mode="directed_bounds")),
+        "GBFS (basic h)": ("recherche", lambda g, m: solve_word_gbfs(g, m, heuristic_mode="basic")),
+        "GBFS (h=0)": ("recherche", lambda g, m: solve_word_gbfs(g, m, heuristic_mode="none")),
     }
 
 
 REGISTRE_STRATEGIES = _construire_registre()
+ALGOS_GENERAUX = ["Logique", "DFS", "A*", "GBFS"]
 TOUS = list(REGISTRE_STRATEGIES.keys())
 NOM_DIRECTION = {v: k for k, v in DIRECTIONS.items()}
 
@@ -308,9 +270,10 @@ def generer(taille, mots, graine=None):
 
 
 # ----------------------------------------------------------- 4. Comparaison
-def comparer(grille, mots):
+def comparer(grille, mots, algos=None):
+    liste_algos = algos if algos is not None else ALGOS_GENERAUX
     resultats = {}
-    for nom_strat in TOUS:
+    for nom_strat in liste_algos:
         debut = time.perf_counter()
         trouves = etapes = 0
         for m in mots:
@@ -348,32 +311,19 @@ def interface():
     toile.grid(row=0, column=0, sticky="n", padx=(0, 16))
 
     # Colonne droite : contrôles organisés en sections
-    panneau = tk.Frame(conteneur, width=360)
+    panneau = tk.Frame(conteneur, width=340)
     panneau.grid(row=0, column=1, sticky="ns")
     panneau.grid_propagate(False)
 
-    # 1. Stratégies regroupées par famille sur 2x2 pour garder de l'espace
-    sec_strat = tk.LabelFrame(panneau, text="Stratégie & variante", padx=8, pady=6)
+    # 1. Algorithmes en général (Logique, DFS, A*, GBFS)
+    sec_strat = tk.LabelFrame(panneau, text="Algorithme", padx=8, pady=6)
     sec_strat.pack(fill="x", pady=(0, 10))
 
-    strategie = tk.StringVar(value="Logique: elagage")
-    groupes = [
-        ("Logique", ["Logique: naive", "Logique: indexee", "Logique: elagage"]),
-        ("A*", ["A*: directed_bounds", "A*: basic h", "A*: h=0"]),
-        ("GBFS", ["GBFS: directed_bounds", "GBFS: basic h", "GBFS: h=0", "GBFS: lookahead"]),
-        ("DFS", ["DFS: libre", "DFS: ligne droite"]),
-    ]
-
-    for idx, (titre_grp, options) in enumerate(groupes):
-        r, c = divmod(idx, 2)
-        bloc = tk.Frame(sec_strat)
-        bloc.grid(row=r, column=c, sticky="nw", padx=(0, 14), pady=(0, 6))
-        tk.Label(bloc, text=titre_grp, font=("Arial", 10, "bold")).pack(anchor="w")
-        for opt in options:
-            court = opt.split(": ", 1)[1]
-            tk.Radiobutton(
-                bloc, text=court, value=opt, variable=strategie, font=("Arial", 10)
-            ).pack(anchor="w")
+    strategie = tk.StringVar(value="Logique")
+    for algo in ALGOS_GENERAUX:
+        tk.Radiobutton(
+            sec_strat, text=algo, value=algo, variable=strategie, font=("Arial", 10)
+        ).pack(anchor="w", pady=1)
 
     # 2. Recherche et actions
     sec_actions = tk.LabelFrame(panneau, text="Recherche & actions", padx=8, pady=6)
@@ -394,7 +344,7 @@ def interface():
     tk.Label(
         sec_mots,
         text=", ".join(MOTS),
-        wraplength=325,
+        wraplength=305,
         justify="left",
         font=("Arial", 9),
     ).pack(anchor="w")
@@ -407,7 +357,7 @@ def interface():
         justify="left",
         anchor="nw",
         font=("Courier", 10),
-        wraplength=325,
+        wraplength=305,
     )
     info.pack(fill="both", expand=True)
 
@@ -475,20 +425,19 @@ def interface():
             fen.after(650, tout, reste[1:])
 
     def stats():
-        # Ouvre un tableau comparatif lisible pour toutes les stratégies
         comp_win = tk.Toplevel(fen)
-        comp_win.title("Comparaison des stratégies")
+        comp_win.title("Comparaison des algorithmes")
         comp_win.resizable(False, False)
 
         cadre = tk.Frame(comp_win, padx=12, pady=12)
         cadre.pack()
 
-        entete = f"{'Stratégie':<22} {'Trouvés':>7} {'Étapes':>9} {'Temps (ms)':>11}"
+        entete = f"{'Algorithme':<14} {'Trouvés':>7} {'Étapes':>9} {'Temps (ms)':>11}"
         tk.Label(cadre, text=entete, font=("Courier", 10, "bold"), anchor="w").pack(anchor="w")
         tk.Frame(cadre, height=1, bg="#888888").pack(fill="x", pady=(2, 6))
 
-        for s, (t, u, ms) in comparer(etat["grille"], MOTS).items():
-            ligne = f"{s:<22} {f'{t}/{len(MOTS)}':>7} {u:>9} {ms:>11.2f}"
+        for s, (t, u, ms) in comparer(etat["grille"], MOTS, ALGOS_GENERAUX).items():
+            ligne = f"{s:<14} {f'{t}/{len(MOTS)}':>7} {u:>9} {ms:>11.2f}"
             tk.Label(cadre, text=ligne, font=("Courier", 10), anchor="w").pack(anchor="w", pady=1)
 
         info.config(text="Comparaison affichée dans une fenêtre dédiée.")
@@ -517,8 +466,8 @@ if __name__ == "__main__":
         for taille in (12, 20, 30):
             print(f"Grille {taille}x{taille}")
             for s, (t, u, ms) in comparer(generer(taille, MOTS, 1),
-                                          MOTS).items():
-                print(f"  {s:<21} trouves={t}/{len(MOTS)} "
+                                          MOTS, ALGOS_GENERAUX).items():
+                print(f"  {s:<10} trouves={t}/{len(MOTS)} "
                       f"etapes={u:<7} temps={ms:.1f} ms")
     else:
         interface()
